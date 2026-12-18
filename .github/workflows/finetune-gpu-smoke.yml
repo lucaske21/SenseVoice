@@ -1,0 +1,67 @@
+name: Fine-tuning GPU smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_revision:
+        description: Immutable ModelScope SenseVoiceSmall revision
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, sensevoice-gpu]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build training image
+        run: docker build -f Dockerfile.finetune -t sensevoice-finetune:gpu-smoke .
+      - name: Download verified public speech data
+        run: |
+          work="$RUNNER_TEMP/sensevoice-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$work/data" "$work/outputs" "$work/models"
+          curl --fail --location --retry 3 --output "$work/test-clean.tar.gz" https://www.openslr.org/resources/12/test-clean.tar.gz
+          echo "39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23  $work/test-clean.tar.gz" | sha256sum --check
+      - name: Prepare samples and config
+        env:
+          MODEL_REVISION: ${{ inputs.model_revision }}
+        run: |
+          work="$RUNNER_TEMP/sensevoice-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker run --rm --entrypoint python \
+            -v "$work/test-clean.tar.gz:/input.tar.gz:ro" \
+            -v "$work/data:/data" \
+            sensevoice-finetune:gpu-smoke /app/scripts/prepare_librispeech_smoke.py /input.tar.gz /data
+          docker run --rm --entrypoint python -e MODEL_REVISION \
+            -v "$PWD/tests/fixtures/finetune-smoke.yaml:/base.yaml:ro" \
+            -v "$work:/work" sensevoice-finetune:gpu-smoke \
+            -c 'import os,yaml; c=yaml.safe_load(open("/base.yaml")); c["model_revision"]=os.environ["MODEL_REVISION"]; yaml.safe_dump(c,open("/work/config.yaml","w"))'
+      - name: Train and resume
+        run: |
+          set -o pipefail
+          work="$RUNNER_TEMP/sensevoice-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker run --rm --gpus all --shm-size=2g \
+            -v "$work/data:/data:ro" \
+            -v "$work/outputs:/outputs" \
+            -v "$work/models:/models" \
+            -v "$work/config.yaml:/config.yaml:ro" \
+            sensevoice-finetune:gpu-smoke run --config /config.yaml 2>&1 | tee "$work/train.log"
+          test -s "$work/outputs/model.pt"
+          docker run --rm --entrypoint python -v "$work/outputs:/outputs:ro" sensevoice-finetune:gpu-smoke \
+            -c 'import torch; c=torch.load("/outputs/model.pt", map_location="cpu", weights_only=False); assert c["batch_total"] > 0 and c["optimizer"]["state"]; print(c["batch_total"])' > "$work/first-step.txt"
+          docker run --rm --entrypoint python -v "$work:/work" sensevoice-finetune:gpu-smoke \
+            -c 'import yaml; p="/work/config.yaml"; c=yaml.safe_load(open(p)); c["training"]["resume"]=True; c["training"]["max_epochs"]=2; yaml.safe_dump(c,open(p,"w"))'
+          docker run --rm --gpus all --shm-size=2g \
+            -v "$work/data:/data:ro" \
+            -v "$work/outputs:/outputs" \
+            -v "$work/models:/models" \
+            -v "$work/config.yaml:/config.yaml:ro" \
+            sensevoice-finetune:gpu-smoke run --config /config.yaml 2>&1 | tee "$work/resume.log"
+          grep -F "Checkpoint loaded successfully" "$work/resume.log"
+          docker run --rm --entrypoint python -v "$work:/work:ro" sensevoice-finetune:gpu-smoke \
+            -c 'import torch; c=torch.load("/work/outputs/model.pt", map_location="cpu", weights_only=False); assert c["batch_total"] > int(open("/work/first-step.txt").read())'
