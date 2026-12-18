@@ -322,6 +322,9 @@ fastapi run --port 50000
 
 ## Finetune
 
+For the GPU training container, CLI, configuration and CI instructions, see
+[the fine-tuning guide](docs/finetune.md) and [training data format](docs/finetune-data.md).
+
 ### Requirements
 
 ```shell

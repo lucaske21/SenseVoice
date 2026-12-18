@@ -1,0 +1,18 @@
+FROM pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime@sha256:79c5599719e0b1afdb56ac2d14588b530283752d7ae6ec3c36e18ec9deb8b229
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg libsndfile1 git python3-venv && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+RUN python -m venv --system-site-packages /opt/sensevoice-venv
+ENV PATH=/opt/sensevoice-venv/bin:$PATH \
+    MODELSCOPE_CACHE=/models \
+    PYTHONUNBUFFERED=1
+COPY requirements-finetune.txt /app/
+RUN python -m pip install --no-cache-dir -r requirements-finetune.txt && \
+    python -m pip freeze > /app/installed-requirements.txt
+COPY finetune_cli.py /app/
+COPY scripts/prepare_librispeech_smoke.py /app/scripts/
+RUN install -m 755 /app/finetune_cli.py /opt/sensevoice-venv/bin/sensevoice-train
+ENTRYPOINT ["sensevoice-train"]

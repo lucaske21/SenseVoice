@@ -1,0 +1,76 @@
+name: Fine-tuning container
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Determine source revision
+        id: revision
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse HEAD | cut -c1-7)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build training image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.finetune
+          tags: sensevoice-finetune:ci
+          labels: org.opencontainers.image.revision=${{ steps.revision.outputs.sha }}
+          load: true
+          cache-from: type=gha,scope=finetune
+          cache-to: type=gha,scope=finetune,mode=max
+      - name: Unit tests
+        run: docker run --rm --entrypoint python -v "$PWD:/src:ro" -w /src sensevoice-finetune:ci -m unittest tests.test_finetune -v
+      - name: Download verified public speech data
+        run: |
+          mkdir -p "$RUNNER_TEMP/sensevoice-data"
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/test-clean.tar.gz" https://www.openslr.org/resources/12/test-clean.tar.gz
+          echo "39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23  $RUNNER_TEMP/test-clean.tar.gz" | sha256sum --check
+      - name: Prepare and validate audio in the training image
+        run: |
+          docker run --rm --entrypoint python \
+            -v "$RUNNER_TEMP/test-clean.tar.gz:/input/test-clean.tar.gz:ro" \
+            -v "$RUNNER_TEMP/sensevoice-data:/data" \
+            sensevoice-finetune:ci /app/scripts/prepare_librispeech_smoke.py /input/test-clean.tar.gz /data
+          docker run --rm -v "$RUNNER_TEMP/sensevoice-data:/data:ro" \
+            -v "$PWD/tests/fixtures/finetune-smoke.yaml:/config.yaml:ro" \
+            sensevoice-finetune:ci validate --config /config.yaml
+          docker run --rm --entrypoint python -v "$RUNNER_TEMP/sensevoice-data:/data:ro" sensevoice-finetune:ci \
+            -c 'import json; from funasr.utils.load_utils import load_audio_text_image_video; p=json.loads(open("/data/train.jsonl").readline())["source"]; assert load_audio_text_image_video(p, fs=16000).numel() > 0'
+
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish tested image and record digest
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          REVISION: ${{ steps.revision.outputs.sha }}
+          SHORT_REVISION: ${{ steps.revision.outputs.short }}
+        run: |
+          set -o pipefail
+          image="ghcr.io/lucaske21/sensevoice-finetune:$SHORT_REVISION"
+          docker tag sensevoice-finetune:ci "$image"
+          docker push "$image" | tee "$RUNNER_TEMP/finetune-push.log"
+          digest=$(sed -n 's/.*digest: \(sha256:[0-9a-f]*\).*/\1/p' "$RUNNER_TEMP/finetune-push.log" | tail -1)
+          test "${#digest}" -eq 71
+          echo "Revision $REVISION; image $image; digest $digest" >> "$GITHUB_STEP_SUMMARY"
