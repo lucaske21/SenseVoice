@@ -559,6 +559,21 @@ CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES-0}" TRAIN_DATA="$PWD/data/train.jso
 
 使用其他清单时，请修改 `TRAIN_DATA` 和 `VAL_DATA`。双卡可设为 `CUDA_VISIBLE_DEVICES=0,1`。脚本会查找 `funasr-train-ds`。如需指定训练入口，请把 `TRAIN_TOOL` 设为 `funasr/bin/train_ds.py` 的绝对路径。
 
+### MLflow 跟踪
+
+安装可选客户端依赖并设置以下两个变量，即可在已有的 MLflow 服务中查看实时训练指标、验证指标及每个节点的系统指标：
+
+```bash
+python -m pip install -r requirements-mlflow.txt
+export COMPUTE_MLFLOW_TRACKING_URI=http://mlflow.example:5000
+export COMPUTE_MLFLOW_EXPERIMENT_NAME=sensevoice-finetune
+TRAIN_DATA="$PWD/data/train.jsonl" VAL_DATA="$PWD/data/val.jsonl" bash finetune.sh
+```
+
+若服务器需要认证，请设置 `MLFLOW_TRACKING_TOKEN`，或同时设置 `MLFLOW_TRACKING_USERNAME` 与 `MLFLOW_TRACKING_PASSWORD`。系统指标默认每 10 秒采样一次，可通过 `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL` 调整。使用相同的 URI 和实验从 `outputs/model.pt` 恢复训练时，会复用已保存的运行 ID；设置 `MLFLOW_RUN_ID` 可覆盖该 ID。SenseVoiceSmall 记录 `train/acc_rich`，而不是通用 ASR 准确率，因此可能没有 `val/acc`。跟踪警告可在 `outputs/log.txt` 查看。
+
+通过 GitHub Actions 构建时，手动运行 **SenseVoice container** 并启用 `finetune` 输入。工作流会发布独立的 `ghcr.io/<owner>/sensevoice-finetune` 镜像，标签见工作流日志，不影响推理镜像。运行时启用 GPU、挂载数据和 `/app/outputs`，并在运行时而非构建时传入 MLflow 环境变量。
+
 ## WebUI
 
 ```shell

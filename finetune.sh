@@ -4,6 +4,23 @@
 
 workspace="$PWD"
 
+train_wrapper=()
+if [[ -n "${COMPUTE_MLFLOW_TRACKING_URI:-}${COMPUTE_MLFLOW_EXPERIMENT_NAME:-}" ]]; then
+    if [[ -z "${COMPUTE_MLFLOW_TRACKING_URI:-}" ]]; then
+        echo "Set COMPUTE_MLFLOW_TRACKING_URI to enable MLflow tracking." >&2
+        exit 1
+    elif [[ -z "${COMPUTE_MLFLOW_EXPERIMENT_NAME:-}" ]]; then
+        echo "Set COMPUTE_MLFLOW_EXPERIMENT_NAME to enable MLflow tracking." >&2
+        exit 1
+    fi
+    if ! "${PYTHON_EXEC:-python}" -c 'import mlflow' >/dev/null 2>&1; then
+        echo "Install MLflow tracking dependencies: python -m pip install -r requirements-mlflow.txt" >&2
+        exit 1
+    fi
+    script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
+    train_wrapper=("$script_dir/tools/mlflow_train.py")
+fi
+
 # Set these in the environment to use a different device list or dataset.
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES-0,1}"
 train_data="${TRAIN_DATA-$workspace/data/train.jsonl}"
@@ -89,7 +106,7 @@ torchrun \
     --node_rank "${RANK:-0}" \
     --master_addr "${MASTER_ADDR:-127.0.0.1}" \
     --master_port "${MASTER_PORT:-26669}" \
-"${train_tool}" \
+"${train_wrapper[@]}" "${train_tool}" \
 ++model="${model_name_or_model_dir}" \
 ++trust_remote_code=true \
 ++train_data_set_list="$(hydra_path "$train_data")" \

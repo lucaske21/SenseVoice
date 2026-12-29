@@ -129,3 +129,36 @@ class FinetuneLauncherTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(self.train), result.stderr)
         self.assertFalse((self.root / "args").exists())
+
+    def test_partial_mlflow_configuration_is_rejected(self):
+        variables = ("COMPUTE_MLFLOW_TRACKING_URI", "COMPUTE_MLFLOW_EXPERIMENT_NAME")
+        for configured, missing in (variables, variables[::-1]):
+            with self.subTest(missing=missing):
+                result = self.launch(**{configured: "configured"})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(missing, result.stderr)
+                self.assertFalse((self.root / "args").exists())
+
+    def test_missing_mlflow_has_an_install_hint(self):
+        result = self.launch(COMPUTE_MLFLOW_TRACKING_URI="http://tracking.invalid",
+                             COMPUTE_MLFLOW_EXPERIMENT_NAME="test",
+                             PYTHON_EXEC="/bin/false")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("pip install -r requirements-mlflow.txt", result.stderr)
+        self.assertFalse((self.root / "args").exists())
+
+    def test_mlflow_only_inserts_the_wrapper_before_the_trainer(self):
+        trainer = self.root / "custom trainer.py"
+        trainer.touch()
+        env = {"TRAIN_TOOL": str(trainer), "PYTHON_EXEC": "/bin/true"}
+        self.assertEqual(self.launch(**env).returncode, 0)
+        path = self.root / "args"
+        unwrapped = path.read_text().splitlines()
+        self.assertNotIn(str(ROOT / "tools" / "mlflow_train.py"), unwrapped)
+        result = self.launch(**env, COMPUTE_MLFLOW_TRACKING_URI="http://tracking.invalid",
+                             COMPUTE_MLFLOW_EXPERIMENT_NAME="test")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        index = unwrapped.index(str(trainer))
+        self.assertEqual(path.read_text().splitlines(), [
+            *unwrapped[:index], str(ROOT / "tools" / "mlflow_train.py"), *unwrapped[index:],
+        ])

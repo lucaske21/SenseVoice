@@ -596,6 +596,21 @@ CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES-0}" TRAIN_DATA="$PWD/data/train.jso
 
 Use `TRAIN_DATA` and `VAL_DATA` for other manifest paths. To run on two GPUs, set `CUDA_VISIBLE_DEVICES=0,1`. The script looks for `funasr-train-ds`. To specify a trainer, set `TRAIN_TOOL` to the absolute path of `funasr/bin/train_ds.py`.
 
+### MLflow tracking
+
+Install the optional client dependencies and set both variables to see live training, validation, and per-node system metrics in an existing MLflow server:
+
+```bash
+python -m pip install -r requirements-mlflow.txt
+export COMPUTE_MLFLOW_TRACKING_URI=http://mlflow.example:5000
+export COMPUTE_MLFLOW_EXPERIMENT_NAME=sensevoice-finetune
+TRAIN_DATA="$PWD/data/train.jsonl" VAL_DATA="$PWD/data/val.jsonl" bash finetune.sh
+```
+
+Set `MLFLOW_TRACKING_TOKEN` or `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` if the server requires authentication. The default system sampling interval is 10 seconds; override it with `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL`. Resuming from `outputs/model.pt` reuses the saved run for the same URI and experiment, unless `MLFLOW_RUN_ID` is set. SenseVoiceSmall reports `train/acc_rich`, not general ASR accuracy, so `val/acc` may be absent. Tracking warnings are in `outputs/log.txt`.
+
+To build in GitHub Actions, manually run **SenseVoice container** with the `finetune` input enabled. It publishes `ghcr.io/<owner>/sensevoice-finetune` with the tag shown in the workflow, separate from the inference image. Run it with GPU access, mount your data and `/app/outputs`, and pass the MLflow variables at runtime, not build time.
+
 ## WebUI
 
 ```shell

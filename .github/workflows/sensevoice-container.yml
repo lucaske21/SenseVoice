@@ -21,7 +21,11 @@ on:
       - tests/test_docker_context.sh
       - tests/test_device_env.py
       - finetune.sh
+      - tools/mlflow_train.py
+      - utils/mlflow_tracking.py
+      - requirements-mlflow.txt
       - tests/test_finetune_launcher.py
+      - tests/test_mlflow_tracking.py
       - demo_onnx.py
       - demo_libtorch.py
       - demo_onnx_asr.py
@@ -54,7 +58,11 @@ on:
       - tests/test_docker_context.sh
       - tests/test_device_env.py
       - finetune.sh
+      - tools/mlflow_train.py
+      - utils/mlflow_tracking.py
+      - requirements-mlflow.txt
       - tests/test_finetune_launcher.py
+      - tests/test_mlflow_tracking.py
       - demo_onnx.py
       - demo_libtorch.py
       - demo_onnx_asr.py
@@ -64,6 +72,11 @@ on:
       - tests/test_ctc_alignment.py
       - utils/ctc_alignment.py
   workflow_dispatch:
+    inputs:
+      finetune:
+        description: Publish the separate MLflow-enabled fine-tuning image
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -85,7 +98,7 @@ jobs:
       - name: Check CPU examples and installation commands without downloading models
         run: python -m unittest tests.test_export_demos tests.test_onnx_asr_demo -v
       - name: Check fine-tuning commands without starting GPU workers
-        run: python -m unittest tests.test_finetune_launcher -v
+        run: python -m unittest tests.test_finetune_launcher tests.test_mlflow_tracking -v
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -145,7 +158,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/sensevoice
+          images: ghcr.io/${{ github.repository_owner }}/sensevoice${{ inputs.finetune && '-finetune' || '' }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
@@ -155,6 +168,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: ${{ inputs.finetune && 'finetune' || 'inference' }}
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}

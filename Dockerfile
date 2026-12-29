@@ -1,10 +1,9 @@
 # ======================================================
 #   FunASR SenseVoiceSmall Inference Server
 # ======================================================
-FROM pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime@sha256:79c5599719e0b1afdb56ac2d14588b530283752d7ae6ec3c36e18ec9deb8b229
+FROM pytorch/pytorch:2.12.1-cuda12.6-cudnn9-runtime@sha256:79c5599719e0b1afdb56ac2d14588b530283752d7ae6ec3c36e18ec9deb8b229 AS base
 
 LABEL org.opencontainers.image.source="https://github.com/QwenAudio/SenseVoice" \
-      org.opencontainers.image.description="SenseVoiceSmall FastAPI inference server" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 # Install system dependencies
@@ -31,16 +30,22 @@ COPY . /app
 # Optional: preload model weights during build (saves runtime download)
 # RUN python -c "from funasr import AutoModel; AutoModel(model='iic/SenseVoiceSmall')"
 
-# Expose FastAPI port
-EXPOSE 50000
-
 # Environment variables
-ENV SENSEVOICE_DEVICE=auto
 ENV PYTHONUNBUFFERED=1
 ENV MODELSCOPE_CACHE=/models
 
 # Create model cache directory (helps reuse between restarts)
 RUN mkdir -p /models
+
+FROM base AS finetune
+LABEL org.opencontainers.image.description="SenseVoiceSmall fine-tuning with optional MLflow tracking"
+RUN python -m pip install --no-cache-dir -r requirements-mlflow.txt
+CMD ["bash", "finetune.sh"]
+
+FROM base AS inference
+LABEL org.opencontainers.image.description="SenseVoiceSmall FastAPI inference server"
+ENV SENSEVOICE_DEVICE=auto
+EXPOSE 50000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:50000/', timeout=3)" || exit 1

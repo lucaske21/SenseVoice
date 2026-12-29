@@ -59,6 +59,20 @@ class ContainerContractTest(unittest.TestCase):
             workflow,
         )
 
+    def test_mlflow_image_has_a_separate_manual_target_and_package(self):
+        dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+        _, finetune, inference = dockerfile.split("FROM base AS ")
+        self.assertTrue(finetune.startswith("finetune\n"))
+        self.assertIn("-r requirements-mlflow.txt", finetune)
+        self.assertIn('CMD ["bash", "finetune.sh"]', finetune)
+        self.assertTrue(inference.startswith("inference\n"))
+        self.assertNotIn("requirements-mlflow.txt", inference)
+        self.assertNotIn("mlflow", (ROOT / "requirements.txt").read_text(encoding="utf-8"))
+        workflow = (ROOT / ".github/workflows/sensevoice-container.yml").read_text(encoding="utf-8")
+        self.assertIn("type: boolean\n        default: false", workflow)
+        self.assertIn("inputs.finetune && 'finetune' || 'inference'", workflow)
+        self.assertIn("inputs.finetune && '-finetune' || ''", workflow)
+
     def test_readme_uses_real_service_port_and_no_retired_registry(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
 
