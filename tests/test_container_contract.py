@@ -59,7 +59,7 @@ class ContainerContractTest(unittest.TestCase):
             workflow,
         )
 
-    def test_mlflow_image_has_a_separate_manual_target_and_package(self):
+    def test_mlflow_image_is_published_by_default_to_ghcr_and_quay(self):
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         _, finetune, inference = dockerfile.split("FROM base AS ")
         self.assertTrue(finetune.startswith("finetune\n"))
@@ -69,9 +69,17 @@ class ContainerContractTest(unittest.TestCase):
         self.assertNotIn("requirements-mlflow.txt", inference)
         self.assertNotIn("mlflow", (ROOT / "requirements.txt").read_text(encoding="utf-8"))
         workflow = (ROOT / ".github/workflows/sensevoice-container.yml").read_text(encoding="utf-8")
-        self.assertIn("type: boolean\n        default: false", workflow)
-        self.assertIn("inputs.finetune && 'finetune' || 'inference'", workflow)
-        self.assertIn("inputs.finetune && '-finetune' || ''", workflow)
+        self.assertIn("target: inference", workflow)
+        self.assertIn("target: finetune", workflow)
+        self.assertIn("ghcr.io/${{ github.repository_owner }}/sensevoice-finetune", workflow)
+        self.assertIn("quay.io/csjxke/sensevoice-finetune", workflow)
+        self.assertIn("username: ${{ secrets.QUAY_USERNAME }}", workflow)
+        self.assertIn("password: ${{ secrets.QUAY_PASSWORD }}", workflow)
+        self.assertIn("registry: quay.io", workflow)
+        self.assertEqual(workflow.count("push: ${{ github.event_name != 'pull_request' }}"), 2)
+        self.assertEqual(workflow.count("type=raw,value=latest,enable={{is_default_branch}}"), 2)
+        self.assertEqual(workflow.count("type=semver,pattern={{version}}"), 2)
+        self.assertEqual(workflow.count("type=sha"), 2)
 
     def test_readme_uses_real_service_port_and_no_retired_registry(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
