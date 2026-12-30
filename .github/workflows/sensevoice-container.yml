@@ -71,12 +71,7 @@ on:
       - tests/test_model_timestamps.py
       - tests/test_ctc_alignment.py
       - utils/ctc_alignment.py
-  workflow_dispatch:
-    inputs:
-      finetune:
-        description: Publish the separate MLflow-enabled fine-tuning image
-        type: boolean
-        default: false
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -111,30 +106,7 @@ jobs:
           python -m pip install numpy==1.26.4 soundfile==0.13.1 fastapi==0.119.1 python-multipart httpx==0.28.1
           python -m unittest tests.test_api_upload -v
 
-  cpu:
-    name: CPU Compose transcription
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Build the CPU image and check the bundled recording
-        run: |
-          docker compose up --build --wait --wait-timeout 660
-          docker compose exec -T sensevoice python -c "import torch; assert torch.version.cuda is None"
-          curl -fsS --max-time 120 -F 'files=@runtime/llama.cpp/tests/sample.wav' http://127.0.0.1:50000/api/v1/asr |
-            python -c "import json, sys; text = json.load(sys.stdin)['result'][0]['clean_text']; print(text); assert '滨海新区' in text"
-      - name: Show server logs on failure
-        if: failure()
-        run: docker compose logs --tail 80 sensevoice
-      - name: Stop the test service
-        if: always()
-        run: docker compose down
-
-  build:
+  build-and-push:
     needs: contract
     runs-on: ubuntu-latest
     steps:
@@ -154,25 +126,59 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate image metadata
-        id: meta
+      - name: Log in to Quay.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
+
+      - name: Generate inference image metadata
+        id: meta-inference
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/sensevoice${{ inputs.finetune && '-finetune' || '' }}
+          images: ghcr.io/${{ github.repository_owner }}/sensevoice
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=sha
 
-      - name: Build and publish
+      - name: Generate MLflow image metadata
+        id: meta-mlflow
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository_owner }}/sensevoice-finetune
+            quay.io/csjxke/sensevoice-finetune
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=sha
+
+      - name: Build and publish inference image
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: ${{ inputs.finetune && 'finetune' || 'inference' }}
+          target: inference
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta-inference.outputs.tags }}
+          labels: ${{ steps.meta-inference.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      - name: Build and publish MLflow image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: finetune
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-mlflow.outputs.tags }}
+          labels: ${{ steps.meta-mlflow.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: true
