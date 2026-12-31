@@ -607,7 +607,7 @@ export COMPUTE_MLFLOW_EXPERIMENT_NAME=sensevoice-finetune
 TRAIN_DATA="$PWD/data/train.jsonl" VAL_DATA="$PWD/data/val.jsonl" bash finetune.sh
 ```
 
-Set `MLFLOW_TRACKING_TOKEN` or `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` if the server requires authentication. The default system sampling interval is 10 seconds; override it with `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL`. Resuming from `outputs/model.pt` reuses the saved run for the same URI and experiment, unless `MLFLOW_RUN_ID` is set. SenseVoiceSmall reports `train/acc_rich`, not general ASR accuracy, so `val/acc` may be absent. Tracking warnings are in `outputs/log.txt`.
+Set `MLFLOW_TRACKING_TOKEN` or `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` if the server requires authentication. Set `MLFLOW_RUN_NAME` to name a newly created run; an unset or empty value uses MLflow's default name. Resumed runs retain their existing names. The default system sampling interval is 10 seconds; override it with `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL`. Resuming from `outputs/model.pt` reuses the saved run for the same URI and experiment, unless `MLFLOW_RUN_ID` is set. SenseVoiceSmall reports `train/acc_rich`, not general ASR accuracy, so `val/acc` may be absent. Tracking warnings are in `outputs/log.txt`.
 
 To build in GitHub Actions, manually run **SenseVoice container** with the `finetune` input enabled. It publishes `ghcr.io/<owner>/sensevoice-finetune` with the tag shown in the workflow, separate from the inference image. Run it with GPU access, mount your data and `/app/outputs`, and pass the MLflow variables at runtime, not build time.
 

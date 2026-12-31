@@ -570,7 +570,7 @@ export COMPUTE_MLFLOW_EXPERIMENT_NAME=sensevoice-finetune
 TRAIN_DATA="$PWD/data/train.jsonl" VAL_DATA="$PWD/data/val.jsonl" bash finetune.sh
 ```
 
-若服务器需要认证，请设置 `MLFLOW_TRACKING_TOKEN`，或同时设置 `MLFLOW_TRACKING_USERNAME` 与 `MLFLOW_TRACKING_PASSWORD`。系统指标默认每 10 秒采样一次，可通过 `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL` 调整。使用相同的 URI 和实验从 `outputs/model.pt` 恢复训练时，会复用已保存的运行 ID；设置 `MLFLOW_RUN_ID` 可覆盖该 ID。SenseVoiceSmall 记录 `train/acc_rich`，而不是通用 ASR 准确率，因此可能没有 `val/acc`。跟踪警告可在 `outputs/log.txt` 查看。
+若服务器需要认证，请设置 `MLFLOW_TRACKING_TOKEN`，或同时设置 `MLFLOW_TRACKING_USERNAME` 与 `MLFLOW_TRACKING_PASSWORD`。设置 `MLFLOW_RUN_NAME` 可为新建 Run 指定名称；未设置或为空时使用 MLflow 默认名称，恢复已有 Run 时保留原名称。系统指标默认每 10 秒采样一次，可通过 `MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL` 调整。使用相同的 URI 和实验从 `outputs/model.pt` 恢复训练时，会复用已保存的运行 ID；设置 `MLFLOW_RUN_ID` 可覆盖该 ID。SenseVoiceSmall 记录 `train/acc_rich`，而不是通用 ASR 准确率，因此可能没有 `val/acc`。跟踪警告可在 `outputs/log.txt` 查看。
 
 通过 GitHub Actions 构建时，手动运行 **SenseVoice container** 并启用 `finetune` 输入。工作流会发布独立的 `ghcr.io/<owner>/sensevoice-finetune` 镜像，标签见工作流日志，不影响推理镜像。运行时启用 GPU、挂载数据和 `/app/outputs`，并在运行时而非构建时传入 MLflow 环境变量。
 

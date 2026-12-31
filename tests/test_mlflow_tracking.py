@@ -133,7 +133,7 @@ class TrackingTest(unittest.TestCase):
                     self.make_monitor.assert_not_called()
                 tracking.finish("FINISHED")
                 if rank == 0:
-                    self.mlflow.start_run.assert_called_once_with(run_id=None,
+                    self.mlflow.start_run.assert_called_once_with(run_id=None, run_name=None,
                                                                   log_system_metrics=False)
                     self.mlflow.log_params.assert_called_once()
                     self.mlflow.end_run.assert_called_once_with("FINISHED")
@@ -159,15 +159,26 @@ class TrackingTest(unittest.TestCase):
             (True, True, self.uri, self.experiment, "explicit", "explicit"),
         ):
             with self.subTest(checkpoint=checkpoint, resume=resume, experiment=experiment,
-                              manual=bool(manual)), patch.dict(os.environ, MLFLOW_RUN_ID=manual):
+                              manual=bool(manual)), patch.dict(
+                                  os.environ, MLFLOW_RUN_ID=manual, MLFLOW_RUN_NAME="new-name"):
                 checkpoint_path = self.output / "model.pt"
                 if checkpoint:
                     checkpoint_path.mkdir(exist_ok=True)
                 path.write_text(original)
                 tracker, trainer_class = self.make_tracker(uri=uri, experiment=experiment)
                 trainer_class(self.output, resume=resume)
-                self.mlflow.start_run.assert_called_with(run_id=expected, log_system_metrics=False)
+                self.mlflow.start_run.assert_called_with(
+                    run_id=expected, run_name=None if expected else "new-name",
+                    log_system_metrics=False)
                 tracker.finish("FINISHED")
+
+    def test_empty_run_name_uses_default(self):
+        with patch.dict(os.environ, MLFLOW_RUN_NAME=""):
+            tracking, trainer_class = self.make_tracker()
+            trainer_class(self.output)
+            self.mlflow.start_run.assert_called_once_with(
+                run_id=None, run_name=None, log_system_metrics=False)
+            tracking.finish("FINISHED")
 
     def test_params_exclude_credentials_and_preserve_existing_params(self):
         self.mlflow.start_run.return_value.data.params["model"] = "previous"

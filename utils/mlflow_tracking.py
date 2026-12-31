@@ -178,7 +178,8 @@ class Tracking:
             run_id = self._try("could not read saved run ID; creating a new run",
                                self._resume_id, path, uri_id)
 
-        active = mlflow.start_run(run_id=run_id, log_system_metrics=False)
+        run_name = (os.environ.get("MLFLOW_RUN_NAME") or None) if not run_id else None
+        active = mlflow.start_run(run_id=run_id, run_name=run_name, log_system_metrics=False)
         self.run_id = active.info.run_id
         self._try("could not save run ID for resume", self._save_id, path, uri_id)
         return active
